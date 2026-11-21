@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ファイトタイマー</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ファイトタイマー">
+<meta name="theme-color" content="#141413">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  color-scheme:light;
+  --bg:#f4f4f2; --card:#fff; --text:#1c1c1a; --sub:#6b6b66; --line:#d9d9d4;
+  --fight:#d93a2b; --rest:#1f9d55; --prep:#d99a00; --idle:#555;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#141413; --card:#1f1f1d; --text:#f2f2ee; --sub:#9a9a93; --line:#35352f;
+    --fight:#ff5a47; --rest:#3ddc84; --prep:#ffc233; --idle:#888;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#141413; --card:#1f1f1d; --text:#f2f2ee; --sub:#9a9a93; --line:#35352f;
+  --fight:#ff5a47; --rest:#3ddc84; --prep:#ffc233; --idle:#888;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Hiragino Sans","Yu Gothic",Meiryo,system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:18px;margin:4px 0 12px;color:var(--sub);font-weight:600}
+.display{background:var(--card);border:2px solid var(--idle);border-radius:20px;
+  padding:20px 16px;text-align:center;transition:border-color .2s}
+.display[data-phase="round"]{border-color:var(--fight)}
+.display[data-phase="rest"]{border-color:var(--rest)}
+.display[data-phase="prepare"]{border-color:var(--prep)}
+#label{font-size:22px;font-weight:700;color:var(--idle)}
+[data-phase="round"] #label{color:var(--fight)}
+[data-phase="rest"] #label{color:var(--rest)}
+[data-phase="prepare"] #label{color:var(--prep)}
+#time{font-size:clamp(72px,24vw,128px);font-weight:800;line-height:1.1;
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+#info{color:var(--sub);font-size:16px;min-height:1.4em}
+.bar{height:8px;background:var(--line);border-radius:4px;margin-top:14px;overflow:hidden}
+#fill{height:100%;width:0;background:var(--idle);transition:width .15s linear}
+[data-phase="round"] #fill{background:var(--fight)}
+[data-phase="rest"] #fill{background:var(--rest)}
+[data-phase="prepare"] #fill{background:var(--prep)}
+.ctrl{display:flex;gap:10px;margin:14px 0}
+button{font:inherit;border:0;border-radius:14px;padding:16px;font-size:18px;font-weight:700;
+  cursor:pointer;color:#fff}
+#go{flex:2;background:var(--fight)}
+#reset{flex:1;background:var(--idle)}
+.settings{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column}
+.settings > .note{order:9}
+#setBox{order:10;margin-top:10px;border-top:1px solid var(--line)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;
+  border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row label{font-size:15px}
+.pair{display:flex;align-items:center;gap:4px;color:var(--sub);font-size:14px}
+input[type=number]{width:68px;font:inherit;font-size:18px;padding:8px;text-align:right;
+  background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px}
+input[type=checkbox]{width:22px;height:22px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
+.presets button{flex:1;padding:10px;font-size:14px;background:var(--bg);color:var(--text);
+  border:1px solid var(--line);white-space:nowrap}
+select,input[type=text]{font:inherit;font-size:16px;padding:10px;min-width:0;flex:1;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px}
+.sm{padding:10px 14px;font-size:14px;background:var(--fight)}
+.sm.sub{background:var(--idle)}
+summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
+.note{font-size:12px;color:var(--sub);margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+  <h1>ファイトタイマー</h1>
+
+  <section class="display" id="display" data-phase="idle">
+    <div id="label">準備OK</div>
+    <div id="time">3:00</div>
+    <div id="info">ラウンド 0 / 3</div>
+    <div class="bar"><div id="fill"></div></div>
+  </section>
+
+  <div class="ctrl">
+    <button id="go">スタート</button>
+    <button id="reset">リセット</button>
+  </div>
+
+  <section class="settings">
+    <details id="setBox"><summary>マイセット（保存したい時だけ）</summary>
+    <div class="row"><label for="setSel">マイセット</label>
+      <select id="setSel"><option value="">（保存したセットはありません）</option></select></div>
+    <div class="row">
+      <input type="text" id="setName" placeholder="セット名（例：スパーリング）" maxlength="20">
+      <div class="pair"><button class="sm" id="setSave">保存</button><button class="sm sub" id="setDel">削除</button></div></div>
+    <div class="note" id="setMsg" style="margin:0 0 8px">いまの設定に名前を付けて保存できます。同じ名前なら上書きされます。</div>
+    </details>
+    <div class="presets">
+      <button data-p="3,0,3,60,10">ボクシング 3分×3</button>
+      <button data-p="3,0,5,60,10">キック 3分×5</button>
+      <button data-p="5,0,3,60,10">MMA 5分×3</button>
+    </div>
+    <div class="row"><label>ラウンド時間</label>
+      <div class="pair"><input type="number" id="rm" min="0" max="99" value="3">分
+      <input type="number" id="rs" min="0" max="59" value="0">秒</div></div>
+    <div class="row"><label>ラウンド数</label>
+      <div class="pair"><input type="number" id="rounds" min="1" max="99" value="3">R</div></div>
+    <div class="row"><label>インターバル</label>
+      <div class="pair"><input type="number" id="im" min="0" max="99" value="1">分
+      <input type="number" id="is" min="0" max="59" value="0">秒</div></div>
+    <div class="row"><label>開始前の準備時間</label>
+      <div class="pair"><input type="number" id="prep" min="0" max="300" value="10">秒</div></div>
+    <div class="row"><label>残り10秒で拍子木</label>
+      <input type="checkbox" id="warn" checked></div>
+    <div class="note">ゴング：ラウンド開始時は「カーン」と1回、終了時は「カンカンカン」と3連打。全ラウンド終了時も同じです。音が出るのでスタート後は音量を確認してください。</div>
+  </section>
+</main>
+
+<script>
+(function(){
+  const $ = id => document.getElementById(id);
+  const ids = ["rm","rs","rounds","im","is","prep"];
+  let ctx = null, phases = [], idx = 0, endAt = 0, lastSec = null;
+  let timer = null, state = "idle", pausedRem = 0, wakeLock = null;
+
+  /* ---------- 設定の保存・読み込み ---------- */
+  function save(){
+    try{
+      const o = {}; ids.forEach(k => o[k] = $(k).value); o.warn = $("warn").checked;
+      localStorage.setItem("fightTimer", JSON.stringify(o));
+    }catch(e){}
+  }
+  function load(){
+    try{
+      const o = JSON.parse(localStorage.getItem("fightTimer") || "null");
+      if(!o) return;
+      ids.forEach(k => { if(o[k] !== undefined) $(k).value = o[k]; });
+      if(o.warn !== undefined) $("warn").checked = o.warn;
+    }catch(e){}
+  }
+  function num(id, min, max){
+    let v = parseInt($(id).value, 10);
+    if(isNaN(v)) v = min;
+    return Math.min(max, Math.max(min, v));
+  }
+  function settings(){
+    return {
+      round: num("rm",0,99)*60 + num("rs",0,59),
+      rounds: num("rounds",1,99),
+      rest: num("im",0,99)*60 + num("is",0,59),
+      prep: num("prep",0,300),
+      warn: $("warn").checked
+    };
+  }
+
+  /* ---------- 音（Web Audio で合成） ---------- */
+  function ensureAudio(){
+    if(!ctx){
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if(AC) ctx = new AC();
+    }
+    if(ctx && ctx.state === "suspended") ctx.resume();
+  }
+  // ゴング：非整数倍の倍音を重ねて金属的な響きにする
+  let verb = null;
+  function getVerb(){
+    if(!verb){
+      const len = Math.floor(ctx.sampleRate*1.4);
+      const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+      for(let c=0;c<2;c++){
+        const d = ir.getChannelData(c);
+        for(let i=0;i<len;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/len,3);
+      }
+      verb = ctx.createConvolver(); verb.buffer = ir;
+      const vg = ctx.createGain(); vg.gain.value = 0.5;
+      verb.connect(vg); vg.connect(ctx.destination);
+    }
+    return verb;
+  }
+  function strike(when){
+    if(!ctx) return;
+    const t = ctx.currentTime + (when || 0);
+    const base = 700;
+    const partials = [[0.5,0.5,3.0],[1,1.0,3.2],[1.004,0.7,3.0],[1.183,0.55,2.4],[1.506,0.5,2.0],[2.0,0.8,2.2],[2.003,0.5,2.0],[2.514,0.4,1.4],[3.011,0.4,1.1],[4.166,0.3,0.7],[5.4,0.2,0.45]];
+    const master = ctx.createGain();
+    master.gain.value = 0.22;
+    master.connect(ctx.destination);
+    master.connect(getVerb());
+    // 打撃音（ハンマーが当たる瞬間のカツッという音）
+    const nb = ctx.createBuffer(1, Math.floor(ctx.sampleRate*0.04), ctx.sampleRate);
+    const nd = nb.getChannelData(0);
+    for(let i=0;i<nd.length;i++) nd[i] = (Math.random()*2-1)*(1-i/nd.length);
+    const ns = ctx.createBufferSource(), nf = ctx.createBiquadFilter(), ng = ctx.createGain();
+    ns.buffer = nb; nf.type = "bandpass"; nf.frequency.value = 2800;
+    ng.gain.value = 0.6;
+    ns.connect(nf); nf.connect(ng); ng.connect(master); ns.start(t);
+    partials.forEach(([m,a,d]) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = base*m;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(a*0.5, t+0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t+d);
+      o.connect(g); g.connect(master);
+      o.start(t); o.stop(t+d+0.05);
+    });
+  }
+  // 試合のゴング：開始は「カーン」と1回、終了は「カンカンカン」と素早く3回
+  function gong(when){ strike(when || 0); }
+  function gongEnd(){ [0,0.22,0.44].forEach(o => strike(o)); }
+  function tripleGong(){ gongEnd(); }
+  // 拍子木：短い乾いた音を2回
+  function clack(){
+    if(!ctx) return;
+    [0,0.14].forEach(off => {
+      const t = ctx.currentTime + off;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "square"; o.frequency.value = 1500;
+      g.gain.setValueAtTime(0.35, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t+0.06);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t); o.stop(t+0.08);
+    });
+  }
+  function beep(last){
+    if(!ctx) return;
+    const t = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    const len = last ? 0.5 : 0.15;
+    o.type = "sine"; o.frequency.value = last ? 1320 : 880;
+    g.gain.setValueAtTime(0.3, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t+len);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(t); o.stop(t+len+0.05);
+  }
+
+  /* ---------- 画面表示 ---------- */
+  function fmt(sec){
+    const m = Math.floor(sec/60), s = sec%60;
+    return m + ":" + String(s).padStart(2,"0");
+  }
+  function setPhaseView(p){
+    const d = $("display");
+    if(!p){ d.dataset.phase = "idle"; return; }
+    d.dataset.phase = p.type;
+    $("label").textContent = p.type === "round" ? "ファイト！" :
+                             p.type === "rest" ? "インターバル" : "準備";
+    const total = phases.filter(x => x.type === "round").length;
+    $("info").textContent = p.type === "prepare"
+      ? "全 " + total + " ラウンド"
+      : "ラウンド " + p.r + " / " + total;
+  }
+  function renderTime(remMs, dur){
+    const sec = Math.max(0, Math.ceil(remMs/1000));
+    $("time").textContent = fmt(sec);
+    $("fill").style.width = (dur > 0 ? (1 - remMs/(dur*1000))*100 : 100) + "%";
+  }
+  function showIdle(){
+    const s = settings();
+    $("display").dataset.phase = "idle";
+    $("label").textContent = "準備OK";
+    $("time").textContent = fmt(s.round);
+    $("info").textContent = "ラウンド 0 / " + s.rounds;
+    $("fill").style.width = "0";
+  }
+
+  /* ---------- タイマー本体 ---------- */
+  function buildPhases(s){
+    const arr = [];
+    if(s.prep > 0) arr.push({type:"prepare", dur:s.prep});
+    for(let r = 1; r <= s.rounds; r++){
+      arr.push({type:"round", dur:s.round, r});
+      if(r < s.rounds && s.rest > 0) arr.push({type:"rest", dur:s.rest, r});
+    }
+    return arr;
+  }
+  function enterPhase(i){
+    idx = i;
+    const p = phases[i];
+    endAt = Date.now() + p.dur*1000;
+    lastSec = null;
+    setPhaseView(p);
+    if(p.type === "round") gong(); else if(p.type === "rest") gongEnd();   // ラウンド開始・終了（インターバル開始）のゴング
+    renderTime(p.dur*1000, p.dur);
+  }
+  function tick(){
+    const p = phases[idx];
+    const rem = endAt - Date.now();
+    if(rem <= 0){
+      if(idx + 1 >= phases.length) return finish();
+      return enterPhase(idx + 1);
+    }
+    const sec = Math.ceil(rem/1000);
+    if(sec !== lastSec){
+      lastSec = sec;
+      if(p.type === "round" && cfg.warn && sec === 10 && p.dur > 10) clack();
+      if(sec <= 5 && sec >= 1) beep(sec === 1);
+    }
+    renderTime(rem, p.dur);
+  }
+  let cfg = settings();
+  async function lockScreen(){
+    try{ if("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); }catch(e){}
+  }
+  function unlockScreen(){
+    try{ if(wakeLock){ wakeLock.release(); wakeLock = null; } }catch(e){}
+  }
+  function start(){
+    ensureAudio();
+    cfg = settings();
+    if(cfg.round <= 0){ alert("ラウンド時間を1秒以上にしてください"); return; }
+    save();
+    phases = buildPhases(cfg);
+    state = "running";
+    $("go").textContent = "一時停止";
+    enterPhase(0);
+    timer = setInterval(tick, 100);
+    lockScreen();
+  }
+  function pause(){
+    pausedRem = Math.max(0, endAt - Date.now());
+    clearInterval(timer);
+    state = "paused";
+    $("go").textContent = "再開";
+  }
+  function resume(){
+    ensureAudio();
+    endAt = Date.now() + pausedRem;
+    state = "running";
+    $("go").textContent = "一時停止";
+    timer = setInterval(tick, 100);
+  }
+  function finish(){
+    clearInterval(timer);
+    state = "done";
+    tripleGong();
+    $("display").dataset.phase = "idle";
+    $("label").textContent = "終了！おつかれさま";
+    $("time").textContent = "0:00";
+    $("fill").style.width = "100%";
+    $("go").textContent = "もう一度";
+    unlockScreen();
+  }
+  function reset(){
+    clearInterval(timer);
+    state = "idle";
+    $("go").textContent = "スタート";
+    unlockScreen();
+    showIdle();
+  }
+
+  $("go").addEventListener("click", () => {
+    if(state === "idle" || state === "done") start();
+    else if(state === "running") pause();
+    else if(state === "paused") resume();
+  });
+  $("reset").addEventListener("click", reset);
+  ids.concat("warn").forEach(k => $(k).addEventListener("change", () => {
+    save();
+    if(state === "idle" || state === "done") showIdle();
+  }));
+  document.querySelectorAll(".presets button").forEach(b => b.addEventListener("click", () => {
+    if(state === "running" || state === "paused") return;
+    const [rm,rs,rounds,rest,prep] = b.dataset.p.split(",").map(Number);
+    $("rm").value = rm; $("rs").value = rs; $("rounds").value = rounds;
+    $("im").value = Math.floor(rest/60); $("is").value = rest%60; $("prep").value = prep;
+    save(); state = "idle"; $("go").textContent = "スタート"; showIdle();
+  }));
+  document.addEventListener("visibilitychange", () => {
+    if(document.visibilityState === "visible" && state === "running") lockScreen();
+  });
+
+  /* ---------- マイセット ---------- */
+  function getSets(){
+    try{
+      const a = JSON.parse(localStorage.getItem("fightTimerSets") || "[]");
+      return Array.isArray(a) ? a : [];
+    }catch(e){ return []; }
+  }
+  function putSets(a){ try{ localStorage.setItem("fightTimerSets", JSON.stringify(a)); }catch(e){} }
+  let memSets = getSets();
+  let delArmed = false, delTimer = null;
+  function setMsg(t){ $("setMsg").textContent = t; }
+  function renderSets(selName){
+    const sel = $("setSel");
+    sel.innerHTML = "";
+    const o0 = document.createElement("option");
+    o0.value = "";
+    o0.textContent = memSets.length ? "（選択してください）" : "（保存したセットはありません）";
+    sel.appendChild(o0);
+    memSets.forEach((s, i) => {
+      const o = document.createElement("option");
+      o.value = String(i);
+      o.textContent = s.name + "（" + fmt(s.rm*60 + s.rs) + "×" + s.rounds + "R）";
+      sel.appendChild(o);
+    });
+    if(selName != null){
+      const i = memSets.findIndex(s => s.name === selName);
+      if(i >= 0) sel.value = String(i);
+    }
+  }
+  function saveSet(){
+    const name = $("setName").value.trim();
+    if(!name){ setMsg("セット名を入力してください。"); return; }
+    const o = {
+      name, rm:num("rm",0,99), rs:num("rs",0,59), rounds:num("rounds",1,99),
+      im:num("im",0,99), is:num("is",0,59), prep:num("prep",0,300), warn:$("warn").checked
+    };
+    const i = memSets.findIndex(s => s.name === name);
+    if(i >= 0){ memSets[i] = o; setMsg("「" + name + "」を上書き保存しました。"); }
+    else if(memSets.length >= 30){ setMsg("保存できるのは30件までです。"); return; }
+    else { memSets.push(o); setMsg("「" + name + "」を保存しました。"); }
+    putSets(memSets);
+    renderSets(name);
+  }
+  function applySet(){
+    const v = $("setSel").value;
+    if(v === "") return;
+    if(state === "running" || state === "paused"){ setMsg("実行中は切り替えできません。リセットしてください。"); return; }
+    const s = memSets[Number(v)];
+    if(!s) return;
+    $("rm").value = s.rm; $("rs").value = s.rs; $("rounds").value = s.rounds;
+    $("im").value = s.im; $("is").value = s.is; $("prep").value = s.prep;
+    $("warn").checked = !!s.warn;
+    $("setName").value = s.name;
+    save(); state = "idle"; $("go").textContent = "スタート"; showIdle();
+    setMsg("「" + s.name + "」を読み込みました。");
+  }
+  function delSet(){
+    const v = $("setSel").value;
+    if(v === ""){ setMsg("削除するセットを選んでください。"); return; }
+    const s = memSets[Number(v)];
+    if(!s) return;
+    if(!delArmed){
+      delArmed = true;
+      $("setDel").textContent = "本当に削除";
+      setMsg("もう一度押すと「" + s.name + "」を削除します。");
+      delTimer = setTimeout(resetDel, 3000);
+      return;
+    }
+    memSets.splice(Number(v), 1);
+    putSets(memSets);
+    resetDel();
+    $("setName").value = "";
+    renderSets();
+    setMsg("「" + s.name + "」を削除しました。");
+  }
+  function resetDel(){
+    clearTimeout(delTimer); delArmed = false; $("setDel").textContent = "削除";
+  }
+  $("setSave").addEventListener("click", saveSet);
+  $("setSel").addEventListener("change", () => { resetDel(); applySet(); });
+  $("setDel").addEventListener("click", delSet);
+  renderSets();
+  if(memSets.length) $("setBox").open = true;
+
+  load();
+  showIdle();
+  if("serviceWorker" in navigator){ window.addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(()=>{}); }); }
+})();
+</script>
+</body>
+</html>
