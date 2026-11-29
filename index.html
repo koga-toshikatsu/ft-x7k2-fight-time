@@ -43,6 +43,9 @@ h1{font-size:18px;margin:4px 0 12px;color:var(--sub);font-weight:600}
 .display[data-phase="round"]{border-color:var(--fight)}
 .display[data-phase="rest"]{border-color:var(--rest)}
 .display[data-phase="prepare"]{border-color:var(--prep)}
+.display[data-phase="setrest"]{border-color:#3b82f6}
+[data-phase="setrest"] #label{color:#3b82f6}
+[data-phase="setrest"] #fill{background:#3b82f6}
 #label{font-size:22px;font-weight:700;color:var(--idle)}
 [data-phase="round"] #label{color:var(--fight)}
 [data-phase="rest"] #label{color:var(--rest)}
@@ -116,9 +119,14 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
       <input type="number" id="rs" min="0" max="59" value="0">秒</div></div>
     <div class="row"><label>ラウンド数</label>
       <div class="pair"><input type="number" id="rounds" min="1" max="99" value="3">R</div></div>
-    <div class="row"><label>インターバル</label>
+    <div class="row"><label>ラウンド間インターバル</label>
       <div class="pair"><input type="number" id="im" min="0" max="99" value="1">分
       <input type="number" id="is" min="0" max="59" value="0">秒</div></div>
+    <div class="row"><label>セット数</label>
+      <div class="pair"><input type="number" id="sn" min="1" max="99" value="1">セット</div></div>
+    <div class="row"><label>セット間インターバル</label>
+      <div class="pair"><input type="number" id="sm" min="0" max="99" value="3">分
+      <input type="number" id="ss" min="0" max="59" value="0">秒</div></div>
     <div class="row"><label>開始前の準備時間</label>
       <div class="pair"><input type="number" id="prep" min="0" max="300" value="10">秒</div></div>
     <div class="row"><label>残り10秒で拍子木</label>
@@ -130,7 +138,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
 <script>
 (function(){
   const $ = id => document.getElementById(id);
-  const ids = ["rm","rs","rounds","im","is","prep"];
+  const ids = ["rm","rs","rounds","im","is","prep","sn","sm","ss"];
   let ctx = null, phases = [], idx = 0, endAt = 0, lastSec = null;
   let timer = null, state = "idle", pausedRem = 0, wakeLock = null;
 
@@ -159,6 +167,8 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
       round: num("rm",0,99)*60 + num("rs",0,59),
       rounds: num("rounds",1,99),
       rest: num("im",0,99)*60 + num("is",0,59),
+      sets: num("sn",1,99),
+      setRest: num("sm",0,99)*60 + num("ss",0,59),
       prep: num("prep",0,300),
       warn: $("warn").checked
     };
@@ -254,11 +264,12 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     if(!p){ d.dataset.phase = "idle"; return; }
     d.dataset.phase = p.type;
     $("label").textContent = p.type === "round" ? "ファイト！" :
-                             p.type === "rest" ? "インターバル" : "準備";
-    const total = phases.filter(x => x.type === "round").length;
+                             p.type === "rest" ? "インターバル" : p.type === "setrest" ? "セット間インターバル" : "準備";
+    const total = cfg.rounds, sets = cfg.sets;
+    const setTxt = (sets > 1 && p.st) ? "セット " + p.st + " / " + sets + "　" : "";
     $("info").textContent = p.type === "prepare"
-      ? "全 " + total + " ラウンド"
-      : "ラウンド " + p.r + " / " + total;
+      ? (sets > 1 ? "全 " + sets + " セット × " + total + " ラウンド" : "全 " + total + " ラウンド")
+      : setTxt + "ラウンド " + p.r + " / " + total;
   }
   function renderTime(remMs, dur){
     const sec = Math.max(0, Math.ceil(remMs/1000));
@@ -270,7 +281,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     $("display").dataset.phase = "idle";
     $("label").textContent = "準備OK";
     $("time").textContent = fmt(s.round);
-    $("info").textContent = "ラウンド 0 / " + s.rounds;
+    $("info").textContent = (s.sets > 1 ? "セット 0 / " + s.sets + "　" : "") + "ラウンド 0 / " + s.rounds;
     $("fill").style.width = "0";
   }
 
@@ -278,9 +289,12 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
   function buildPhases(s){
     const arr = [];
     if(s.prep > 0) arr.push({type:"prepare", dur:s.prep});
-    for(let r = 1; r <= s.rounds; r++){
-      arr.push({type:"round", dur:s.round, r});
-      if(r < s.rounds && s.rest > 0) arr.push({type:"rest", dur:s.rest, r});
+    for(let st = 1; st <= s.sets; st++){
+      for(let r = 1; r <= s.rounds; r++){
+        arr.push({type:"round", dur:s.round, r, st});
+        if(r < s.rounds && s.rest > 0) arr.push({type:"rest", dur:s.rest, r, st});
+      }
+      if(st < s.sets && s.setRest > 0) arr.push({type:"setrest", dur:s.setRest, r:s.rounds, st});
     }
     return arr;
   }
@@ -290,7 +304,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     endAt = Date.now() + p.dur*1000;
     lastSec = null;
     setPhaseView(p);
-    if(p.type === "round") gong(); else if(p.type === "rest") gongEnd();   // ラウンド開始・終了（インターバル開始）のゴング
+    if(p.type === "round") gong(); else if(p.type === "rest" || p.type === "setrest") gongEnd();   // ラウンド開始・終了（インターバル開始）のゴング
     renderTime(p.dur*1000, p.dur);
   }
   function tick(){
@@ -374,6 +388,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     const [rm,rs,rounds,rest,prep] = b.dataset.p.split(",").map(Number);
     $("rm").value = rm; $("rs").value = rs; $("rounds").value = rounds;
     $("im").value = Math.floor(rest/60); $("is").value = rest%60; $("prep").value = prep;
+    $("sn").value = 1;
     save(); state = "idle"; $("go").textContent = "スタート"; showIdle();
   }));
   document.addEventListener("visibilitychange", () => {
@@ -401,7 +416,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     memSets.forEach((s, i) => {
       const o = document.createElement("option");
       o.value = String(i);
-      o.textContent = s.name + "（" + fmt(s.rm*60 + s.rs) + "×" + s.rounds + "R）";
+      o.textContent = s.name + "（" + fmt(s.rm*60 + s.rs) + "×" + s.rounds + "R" + (s.sn > 1 ? "×" + s.sn + "セット" : "") + "）";
       sel.appendChild(o);
     });
     if(selName != null){
@@ -414,7 +429,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     if(!name){ setMsg("セット名を入力してください。"); return; }
     const o = {
       name, rm:num("rm",0,99), rs:num("rs",0,59), rounds:num("rounds",1,99),
-      im:num("im",0,99), is:num("is",0,59), prep:num("prep",0,300), warn:$("warn").checked
+      im:num("im",0,99), is:num("is",0,59), prep:num("prep",0,300), sn:num("sn",1,99), sm:num("sm",0,99), ss:num("ss",0,59), warn:$("warn").checked
     };
     const i = memSets.findIndex(s => s.name === name);
     if(i >= 0){ memSets[i] = o; setMsg("「" + name + "」を上書き保存しました。"); }
@@ -431,6 +446,7 @@ summary{cursor:pointer;padding:8px 0;font-size:15px;font-weight:600}
     if(!s) return;
     $("rm").value = s.rm; $("rs").value = s.rs; $("rounds").value = s.rounds;
     $("im").value = s.im; $("is").value = s.is; $("prep").value = s.prep;
+    $("sn").value = s.sn || 1; $("sm").value = s.sm || 0; $("ss").value = s.ss || 0;
     $("warn").checked = !!s.warn;
     $("setName").value = s.name;
     save(); state = "idle"; $("go").textContent = "スタート"; showIdle();
